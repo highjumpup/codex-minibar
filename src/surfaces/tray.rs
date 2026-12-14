@@ -647,7 +647,7 @@ mod platform {
             self.last_tooltips.truncate(icon_count);
             while self.icons.len() < icon_count {
                 let index = self.icons.len();
-                let widget = widget_for_icon(index, widgets);
+                let widget = widget_for_icon(index, &widgets);
                 let pixels = icon_pixels(widget, limits);
                 let tooltip = widget
                     .map(|widget| widget_tooltip(widget, limits))
@@ -664,7 +664,7 @@ mod platform {
                 self.last_tooltips.push(tooltip);
             }
             for (index, tray) in self.icons.iter().enumerate() {
-                let widget = widget_for_icon(index, widgets);
+                let widget = widget_for_icon(index, &widgets);
                 let pixels = icon_pixels(widget, limits);
                 if self.last_pixels.get(index) != Some(&pixels) {
                     tray.set_icon(Some(icon_from_pixels(&pixels)?))?;
