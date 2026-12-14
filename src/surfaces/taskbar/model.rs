@@ -843,7 +843,12 @@ pub(crate) fn resolve_visible(
             let accounts = widget
                 .combines_accounts()
                 .then(|| accounts_of(widget, enabled));
-            resolve_for(widget, accounts.as_deref(), limits, appearance)
+            let mut view = resolve_for(widget, accounts.as_deref(), limits, appearance);
+            // Do not show question-mark/dash placeholders for accounts that
+            // have not produced this quota. Keep only readings with a value;
+            // the host drops the whole widget when none remain.
+            view.rows.retain(|row| row.progress.is_some());
+            view
         })
         .filter(|view| !view.rows.is_empty())
         .collect()
