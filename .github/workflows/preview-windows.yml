@@ -1,0 +1,36 @@
+name: Windows preview build
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Build Windows x64 preview
+    runs-on: windows-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: 1.100.1
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          cache-on-failure: true
+
+      - name: Fetch dependencies
+        run: cargo fetch --locked
+
+      - name: Build portable package
+        run: .\build.ps1 -Arch x64 -SkipInstaller -OutDir preview-dist
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: codex-minibar-windows-x64-preview
+          path: preview-dist/*/*-portable.zip
+          if-no-files-found: error
+          retention-days: 7

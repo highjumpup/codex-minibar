@@ -129,7 +129,7 @@ fn widget_tooltip(widget: &TrayWidget, limits: &ProviderLimits) -> String {
 fn stacked_reset_label(reset: Option<DateTime<Utc>>, countdown: bool) -> String {
     if countdown {
         return reset.map_or_else(
-            || "?\n?".into(),
+            || "--\n--".into(),
             |value| {
                 let minutes = (value - Utc::now()).num_minutes().max(0);
                 // Always hours on top, minutes on bottom — same stacked layout
@@ -140,7 +140,7 @@ fn stacked_reset_label(reset: Option<DateTime<Utc>>, countdown: bool) -> String 
     }
     reset
         .map(|value| TimeFormat::current().format_stacked_hm(value.with_timezone(&Local)))
-        .unwrap_or_else(|| "?\n?".into())
+        .unwrap_or_else(|| "--\n--".into())
 }
 
 fn tray_text_color(uses_light_theme: bool) -> [u8; 3] {
@@ -221,6 +221,34 @@ fn resolve_indicators(
         .collect()
 }
 
+fn indicator_has_displayable_data(
+    indicator: &ResolvedIndicator,
+    presentation: TrayPresentation,
+) -> bool {
+    if presentation.is_reset_clock() {
+        indicator.reset.is_some()
+    } else {
+        indicator.displayed_percent.is_some()
+    }
+}
+
+fn widget_has_displayable_data(widget: &TrayWidget, limits: &ProviderLimits) -> bool {
+    widget.kind == TrayWidgetKind::AppIcon
+        || resolve_indicators(widget, limits, crate::ui::theme::current_accent_rgb())
+            .iter()
+            .any(|indicator| indicator_has_displayable_data(indicator, widget.presentation))
+}
+
+fn visible_widgets<'a>(
+    widgets: &'a [TrayWidget],
+    limits: &ProviderLimits,
+) -> Vec<&'a TrayWidget> {
+    widgets
+        .iter()
+        .filter(|widget| widget_has_displayable_data(widget, limits))
+        .collect()
+}
+
 pub fn render_widget(widget: &TrayWidget, limits: &ProviderLimits) -> Vec<u8> {
     render_widget_with_accent(widget, limits, crate::ui::theme::current_accent_rgb())
 }
@@ -233,18 +261,12 @@ pub fn render_widget_with_accent(
     if widget.kind == TrayWidgetKind::AppIcon {
         return app_icon_pixels().to_vec();
     }
-    let indicators = resolve_indicators(widget, limits, accent);
+    let indicators = resolve_indicators(widget, limits, accent)
+        .into_iter()
+        .filter(|indicator| indicator_has_displayable_data(indicator, widget.presentation))
+        .collect::<Vec<_>>();
     if indicators.is_empty() {
         return app_icon_pixels().to_vec();
-    }
-    if matches!(
-        widget.presentation.canonical_percentage(),
-        TrayPresentation::StackedBars | TrayPresentation::NestedRings
-    ) && indicators
-        .iter()
-        .any(|indicator| indicator.displayed_percent.is_none())
-    {
-        return render_percentages(&indicators);
     }
     match widget.presentation.canonical_percentage() {
         TrayPresentation::StackedBars => render_bars(&indicators),
@@ -280,20 +302,19 @@ pub fn render_widget_with_accent(
 }
 
 fn render_percentages(indicators: &[ResolvedIndicator]) -> Vec<u8> {
-    render_text_lines(
-        &indicators
-            .iter()
-            .map(|indicator| {
-                (
-                    indicator
-                        .displayed_percent
-                        .map_or_else(|| "?".into(), |value| value.to_string()),
-                    indicator.color,
-                )
-            })
-            .collect::<Vec<_>>(),
-        true,
-    )
+    let lines = indicators
+        .iter()
+        .filter_map(|indicator| {
+            indicator
+                .displayed_percent
+                .map(|value| (value.to_string(), indicator.color))
+        })
+        .collect::<Vec<_>>();
+    if lines.is_empty() {
+        app_icon_pixels().to_vec()
+    } else {
+        render_text_lines(&lines, true)
+    }
 }
 
 /// Draws one line per indicator. Lines share one column centered in the icon,
@@ -610,6 +631,7 @@ mod platform {
             limits: &ProviderLimits,
             update_available: bool,
         ) -> Result<()> {
+            let widgets = visible_widgets(widgets, limits);
             self.uses_light_theme = crate::platform::win32::shell_uses_light_theme();
             self.next_theme_check = Instant::now() + Duration::from_millis(250);
             let language = crate::i18n::current_language();
@@ -617,7 +639,8 @@ mod platform {
                 self.update_available != update_available || self.language != language;
             self.language = language;
             self.update_available = update_available;
-            // No configured widgets is a deliberate state: retain one ordinary app icon.
+            // Hide widgets until at least one selected quota is readable. Keep
+            // one ordinary app icon so the application remains reachable.
             let icon_count = widgets.len().max(1);
             self.icons.truncate(icon_count);
             self.last_pixels.truncate(icon_count);
@@ -726,11 +749,11 @@ mod platform {
         }
     }
 
-    fn widget_for_icon(index: usize, widgets: &[TrayWidget]) -> Option<&TrayWidget> {
+    fn widget_for_icon<'a>(index: usize, widgets: &[&'a TrayWidget]) -> Option<&'a TrayWidget> {
         if widgets.is_empty() {
             None
         } else {
-            widgets.get(widgets.len() - 1 - index)
+            widgets.get(widgets.len() - 1 - index).copied()
         }
     }
 
@@ -918,6 +941,7 @@ mod platform {
             limits: &ProviderLimits,
             update_available: bool,
         ) -> Result<()> {
+            let widgets = visible_widgets(widgets, limits);
             self.uses_light_theme = crate::platform::win32::shell_uses_light_theme();
             self.next_theme_check = Instant::now() + Duration::from_secs(1);
             let language = crate::i18n::current_language();
@@ -925,7 +949,8 @@ mod platform {
                 self.update_available != update_available || self.language != language;
             self.language = language;
             self.update_available = update_available;
-            // No configured widgets is a deliberate state: retain one app icon.
+            // Hide widgets until at least one selected quota is readable. Keep
+            // one ordinary app icon so the application remains reachable.
             let count = widgets.len().max(1);
             for handle in self.items.drain(count.min(self.items.len())..) {
                 handle.shutdown();
@@ -934,7 +959,7 @@ mod platform {
             self.last_tooltips.truncate(count);
             while self.items.len() < count {
                 let slot = self.items.len();
-                let widget = widgets.get(slot);
+                let widget = widgets.get(slot).copied();
                 let pixels = icon_pixels(widget, limits);
                 let tooltip = tooltip_for(widget, limits);
                 let item = Item {
@@ -954,7 +979,7 @@ mod platform {
                 self.last_tooltips.push(tooltip);
             }
             for (slot, handle) in self.items.iter().enumerate() {
-                let widget = widgets.get(slot);
+                let widget = widgets.get(slot).copied();
                 let pixels = icon_pixels(widget, limits);
                 let tooltip = tooltip_for(widget, limits);
                 let icon_changed = self.last_pixels[slot] != pixels;
@@ -1359,7 +1384,7 @@ mod tests {
     }
 
     #[test]
-    fn missing_quota_keeps_the_widget_instead_of_using_the_app_icon() {
+    fn missing_quota_uses_the_app_icon_instead_of_question_marks() {
         let mut widget = TrayWidget::custom_for_provider(
             crate::providers::instances::ProviderId::from(ProviderKind::Codex),
         );
@@ -1374,7 +1399,11 @@ mod tests {
             let pixels = render_widget(&widget, &ProviderLimits::default());
             assert_eq!(pixels.len(), ICON_SIZE * ICON_SIZE * 4);
             assert!(pixels.as_chunks::<4>().0.iter().any(|pixel| pixel[3] != 0));
-            assert_ne!(pixels, app_icon_pixels());
+            assert_eq!(pixels, app_icon_pixels());
+            assert!(!widget_has_displayable_data(
+                &widget,
+                &ProviderLimits::default()
+            ));
         }
         let tooltip = widget_tooltip(&widget, &ProviderLimits::default());
         assert!(tooltip.contains("Codex"));
@@ -1413,9 +1442,18 @@ mod tests {
                 .iter()
                 .any(|value| value.displayed_percent.is_none())
         );
-        let expected = render_percentages(&indicators);
         for presentation in [TrayPresentation::StackedBars, TrayPresentation::NestedRings] {
             widget.presentation = presentation;
+            let available = indicators
+                .iter()
+                .filter(|indicator| indicator.displayed_percent.is_some())
+                .cloned()
+                .collect::<Vec<_>>();
+            let expected = match presentation {
+                TrayPresentation::StackedBars => render_bars(&available),
+                TrayPresentation::NestedRings => render_rings(&available),
+                _ => unreachable!(),
+            };
             assert_eq!(render_widget(&widget, &limits), expected);
         }
         let tooltip = widget_tooltip(&widget, &limits);
