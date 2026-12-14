@@ -25,6 +25,7 @@ jobs:
       - uses: dtolnay/rust-toolchain@master
         with:
           toolchain: 1.100.1
+          components: rustfmt
 
       - uses: Swatinem/rust-cache@v2
         with:
@@ -32,6 +33,9 @@ jobs:
 
       - name: Fetch dependencies
         run: cargo fetch --locked
+
+      - name: Check Rust formatting
+        run: cargo fmt --package codex-minibar --check
 
       - name: Build portable package
         run: .\build.ps1 -Arch x64 -SkipInstaller -OutDir preview-dist
