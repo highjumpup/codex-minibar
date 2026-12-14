@@ -460,6 +460,17 @@ pub(crate) fn lower(hwnd: HWND) {
     }
 }
 
+/// Lower the registered popup immediately from a Settings command handler.
+/// This runs on GPUI's thread and outside a window update/render borrow.
+pub(crate) fn lower_registered_popup() {
+    POPUP_HWND.with(|slot| {
+        let hwnd = slot.get();
+        if !hwnd.is_null() {
+            lower(hwnd);
+        }
+    });
+}
+
 pub(crate) fn monitor_for_point(x: i32, y: i32) -> Monitor {
     unsafe {
         let mut monitor = MonitorFromPoint(POINT { x, y }, MONITOR_DEFAULTTONEAREST);

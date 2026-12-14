@@ -196,7 +196,7 @@ pub(crate) async fn handle(command: Command, state: &Arc<AppState>, cx: &mut Asy
     match command {
         Command::Open => {
             #[cfg(windows)]
-            crate::ui::popup_window::send_command(PopupCommand::Lower);
+            crate::ui::popup_window::ui::lower_for_settings();
             if focus_existing(&ONBOARDING_WINDOW, cx) || focus_existing(&SETTINGS_WINDOW, cx) {
                 return;
             }
@@ -204,7 +204,7 @@ pub(crate) async fn handle(command: Command, state: &Arc<AppState>, cx: &mut Asy
         }
         Command::SignIn(provider) => {
             #[cfg(windows)]
-            crate::ui::popup_window::send_command(PopupCommand::Lower);
+            crate::ui::popup_window::ui::lower_for_settings();
             if focus_existing(&ONBOARDING_WINDOW, cx) {
                 return;
             }
@@ -241,7 +241,7 @@ pub(crate) async fn handle(command: Command, state: &Arc<AppState>, cx: &mut Asy
         Command::HotkeyStatus => with_settings_window(cx, |_, cx| cx.notify()),
         Command::OpenTaskbar(widget) => {
             #[cfg(windows)]
-            crate::ui::popup_window::send_command(PopupCommand::Lower);
+            crate::ui::popup_window::ui::lower_for_settings();
             if focus_existing(&ONBOARDING_WINDOW, cx) {
                 return;
             }
@@ -257,7 +257,7 @@ pub(crate) async fn handle(command: Command, state: &Arc<AppState>, cx: &mut Asy
         }
         Command::OpenCommandPalette => {
             #[cfg(windows)]
-            crate::ui::popup_window::send_command(PopupCommand::Lower);
+            crate::ui::popup_window::ui::lower_for_settings();
             if focus_existing(&ONBOARDING_WINDOW, cx) {
                 return;
             }
@@ -360,6 +360,9 @@ fn window_options(
 
 async fn open_settings_window(state: Arc<AppState>, cx: &mut AsyncApp) {
     crate::platform::logger::info("Opening Settings window");
+    // Keep the foreground-change hook from treating Settings activation as an
+    // outside click while GPUI creates and shows the native window.
+    SETTINGS_OPEN.store(true, Ordering::SeqCst);
     let options = cx.update(|cx| {
         window_options(
             settings_window_title(),
@@ -384,6 +387,7 @@ async fn open_settings_window(state: Arc<AppState>, cx: &mut AsyncApp) {
         Err(error) => {
             crate::platform::logger::info(format!("Could not open settings window: {error:#}"));
             eprintln!("Could not open settings window: {error:#}");
+            SETTINGS_OPEN.store(false, Ordering::SeqCst);
             #[cfg(windows)]
             crate::ui::popup_window::send_command(PopupCommand::Raise);
         }
@@ -414,8 +418,6 @@ async fn open_onboarding_window(cx: &mut AsyncApp) {
             // Home lists every provider onboarding turns on.
             crate::ui::popup_window::request_view(crate::ui::popup_window::PendingPopupView::Home);
             crate::ui::popup_window::ensure_shown(crate::ui::popup::Origin::PrimaryMonitor);
-            #[cfg(windows)]
-            crate::ui::popup_window::send_command(PopupCommand::Lower);
             let _ = handle.update(cx, |_, window, _| activate_window(window));
         }
         Err(error) => eprintln!("Could not open onboarding: {error:#}"),

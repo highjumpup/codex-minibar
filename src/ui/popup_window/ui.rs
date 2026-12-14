@@ -49,6 +49,13 @@ pub(crate) use win32::Monitor;
 
 use super::{AppState, PopupCommand};
 
+/// Drop the Windows taskbar popup out of the topmost band synchronously on the
+/// GPUI thread, before a normal Settings window is created or activated.
+#[cfg(windows)]
+pub(crate) fn lower_for_settings() {
+    win32::lower_registered_popup();
+}
+
 #[cfg(not(windows))]
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct Monitor {
@@ -438,7 +445,11 @@ async fn handle_command(
                 if plan.first_show {
                     win32::show(plan.hwnd);
                 }
-                if !crate::ui::theme::animations_enabled() {
+                if crate::ui::settings_window::is_open() {
+                    // Settings and onboarding are normal windows. Keep the
+                    // live preview directly underneath them when it opens.
+                    win32::lower(plan.hwnd);
+                } else if !crate::ui::theme::animations_enabled() {
                     win32::activate(plan.hwnd);
                 }
             }
@@ -479,20 +490,6 @@ async fn handle_command(
                     .flatten();
                 if let Some(hwnd) = hwnd {
                     win32::raise(hwnd);
-                }
-            }
-        }
-        PopupCommand::Lower => {
-            #[cfg(windows)]
-            {
-                let hwnd = window
-                    .update(cx, |root, _, _| {
-                        root.host.hwnd.filter(|_| root.host.visible())
-                    })
-                    .ok()
-                    .flatten();
-                if let Some(hwnd) = hwnd {
-                    win32::lower(hwnd);
                 }
             }
         }
