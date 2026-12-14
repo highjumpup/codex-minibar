@@ -37,6 +37,9 @@ jobs:
       - name: Check Rust formatting
         run: cargo fmt --package codex-minibar --check
 
+      - name: Check application
+        run: cargo check --locked
+
       - name: Build portable package
         run: .\build.ps1 -Arch x64 -SkipInstaller -OutDir preview-dist
 
