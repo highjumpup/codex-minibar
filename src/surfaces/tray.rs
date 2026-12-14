@@ -239,10 +239,7 @@ fn widget_has_displayable_data(widget: &TrayWidget, limits: &ProviderLimits) -> 
             .any(|indicator| indicator_has_displayable_data(indicator, widget.presentation))
 }
 
-fn visible_widgets<'a>(
-    widgets: &'a [TrayWidget],
-    limits: &ProviderLimits,
-) -> Vec<&'a TrayWidget> {
+fn visible_widgets<'a>(widgets: &'a [TrayWidget], limits: &ProviderLimits) -> Vec<&'a TrayWidget> {
     widgets
         .iter()
         .filter(|widget| widget_has_displayable_data(widget, limits))
