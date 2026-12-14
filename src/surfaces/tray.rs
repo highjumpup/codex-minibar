@@ -232,6 +232,7 @@ fn indicator_has_displayable_data(
     }
 }
 
+#[cfg(any(not(windows), test))]
 fn widget_has_displayable_data(widget: &TrayWidget, limits: &ProviderLimits) -> bool {
     widget.kind == TrayWidgetKind::AppIcon
         || resolve_indicators(widget, limits, crate::ui::theme::current_accent_rgb())
@@ -239,6 +240,7 @@ fn widget_has_displayable_data(widget: &TrayWidget, limits: &ProviderLimits) -> 
             .any(|indicator| indicator_has_displayable_data(indicator, widget.presentation))
 }
 
+#[cfg(any(not(windows), test))]
 fn visible_widgets<'a>(widgets: &'a [TrayWidget], limits: &ProviderLimits) -> Vec<&'a TrayWidget> {
     widgets
         .iter()
@@ -624,11 +626,10 @@ mod platform {
 
         pub fn sync(
             &mut self,
-            widgets: &[TrayWidget],
-            limits: &ProviderLimits,
+            _widgets: &[TrayWidget],
+            _limits: &ProviderLimits,
             update_available: bool,
         ) -> Result<()> {
-            let widgets = visible_widgets(widgets, limits);
             self.uses_light_theme = crate::platform::win32::shell_uses_light_theme();
             self.next_theme_check = Instant::now() + Duration::from_millis(250);
             let language = crate::i18n::current_language();
@@ -636,19 +637,16 @@ mod platform {
                 self.update_available != update_available || self.language != language;
             self.language = language;
             self.update_available = update_available;
-            // Hide widgets until at least one selected quota is readable. Keep
-            // one ordinary app icon so the application remains reachable.
-            let icon_count = widgets.len().max(1);
+            // Quotas live in the taskbar widgets. Register one stable app icon
+            // here so each configured quota cannot add another Windows tray
+            // entry and clutter the notification-area settings.
+            let icon_count = 1;
             self.icons.truncate(icon_count);
             self.last_pixels.truncate(icon_count);
             self.last_tooltips.truncate(icon_count);
             while self.icons.len() < icon_count {
-                let index = self.icons.len();
-                let widget = widget_for_icon(index, &widgets);
-                let pixels = icon_pixels(widget, limits);
-                let tooltip = widget
-                    .map(|widget| widget_tooltip(widget, limits))
-                    .unwrap_or_else(|| "Codex Minibar".into());
+                let pixels = app_icon_pixels().to_vec();
+                let tooltip = "Codex Minibar".to_owned();
                 let tray = TrayIconBuilder::new()
                     .with_icon(icon_from_pixels(&pixels)?)
                     .with_menu(Box::new(make_menu(update_available)?))
@@ -661,8 +659,7 @@ mod platform {
                 self.last_tooltips.push(tooltip);
             }
             for (index, tray) in self.icons.iter().enumerate() {
-                let widget = widget_for_icon(index, &widgets);
-                let pixels = icon_pixels(widget, limits);
+                let pixels = app_icon_pixels().to_vec();
                 if self.last_pixels.get(index) != Some(&pixels) {
                     tray.set_icon(Some(icon_from_pixels(&pixels)?))?;
                     if index < self.last_pixels.len() {
@@ -671,9 +668,7 @@ mod platform {
                         self.last_pixels.push(pixels);
                     }
                 }
-                let tooltip = widget
-                    .map(|widget| widget_tooltip(widget, limits))
-                    .unwrap_or_else(|| "Codex Minibar".into());
+                let tooltip = "Codex Minibar".to_owned();
                 if self.last_tooltips.get(index) != Some(&tooltip) {
                     tray.set_tooltip(Some(&tooltip))?;
                     if index < self.last_tooltips.len() {
@@ -746,25 +741,10 @@ mod platform {
         }
     }
 
-    fn widget_for_icon<'a>(index: usize, widgets: &[&'a TrayWidget]) -> Option<&'a TrayWidget> {
-        if widgets.is_empty() {
-            None
-        } else {
-            widgets.get(widgets.len() - 1 - index).copied()
-        }
-    }
-
     impl Default for TrayManager {
         fn default() -> Self {
             Self::new()
         }
-    }
-
-    fn icon_pixels(widget: Option<&TrayWidget>, limits: &ProviderLimits) -> Vec<u8> {
-        widget.map_or_else(
-            || app_icon_pixels().to_vec(),
-            |widget| render_widget(widget, limits),
-        )
     }
 
     fn icon_from_pixels(pixels: &[u8]) -> Result<Icon> {
