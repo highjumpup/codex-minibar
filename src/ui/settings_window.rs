@@ -128,6 +128,7 @@ fn post(command: Command) {
 
 /// Open (or focus) the Settings window.
 pub fn open() {
+    crate::platform::logger::info("Settings window requested");
     post(Command::Open);
 }
 
@@ -194,12 +195,16 @@ pub fn publish_limits(limits: &crate::quota::limits::ProviderLimits) {
 pub(crate) async fn handle(command: Command, state: &Arc<AppState>, cx: &mut AsyncApp) {
     match command {
         Command::Open => {
+            #[cfg(windows)]
+            crate::ui::popup_window::send_command(PopupCommand::Lower);
             if focus_existing(&ONBOARDING_WINDOW, cx) || focus_existing(&SETTINGS_WINDOW, cx) {
                 return;
             }
             open_settings_window(Arc::clone(state), cx).await;
         }
         Command::SignIn(provider) => {
+            #[cfg(windows)]
+            crate::ui::popup_window::send_command(PopupCommand::Lower);
             if focus_existing(&ONBOARDING_WINDOW, cx) {
                 return;
             }
@@ -235,6 +240,8 @@ pub(crate) async fn handle(command: Command, state: &Arc<AppState>, cx: &mut Asy
         #[cfg(windows)]
         Command::HotkeyStatus => with_settings_window(cx, |_, cx| cx.notify()),
         Command::OpenTaskbar(widget) => {
+            #[cfg(windows)]
+            crate::ui::popup_window::send_command(PopupCommand::Lower);
             if focus_existing(&ONBOARDING_WINDOW, cx) {
                 return;
             }
@@ -249,6 +256,8 @@ pub(crate) async fn handle(command: Command, state: &Arc<AppState>, cx: &mut Asy
             });
         }
         Command::OpenCommandPalette => {
+            #[cfg(windows)]
+            crate::ui::popup_window::send_command(PopupCommand::Lower);
             if focus_existing(&ONBOARDING_WINDOW, cx) {
                 return;
             }
@@ -350,6 +359,7 @@ fn window_options(
 }
 
 async fn open_settings_window(state: Arc<AppState>, cx: &mut AsyncApp) {
+    crate::platform::logger::info("Opening Settings window");
     let options = cx.update(|cx| {
         window_options(
             settings_window_title(),
@@ -368,9 +378,15 @@ async fn open_settings_window(state: Arc<AppState>, cx: &mut AsyncApp) {
         Ok(handle) => {
             SETTINGS_OPEN.store(true, Ordering::SeqCst);
             SETTINGS_WINDOW.with(|slot| *slot.borrow_mut() = Some(handle));
+            crate::platform::logger::info("Settings window opened");
             let _ = handle.update(cx, |_, window, _| activate_window(window));
         }
-        Err(error) => eprintln!("Could not open settings window: {error:#}"),
+        Err(error) => {
+            crate::platform::logger::info(format!("Could not open settings window: {error:#}"));
+            eprintln!("Could not open settings window: {error:#}");
+            #[cfg(windows)]
+            crate::ui::popup_window::send_command(PopupCommand::Raise);
+        }
     }
 }
 
@@ -398,6 +414,8 @@ async fn open_onboarding_window(cx: &mut AsyncApp) {
             // Home lists every provider onboarding turns on.
             crate::ui::popup_window::request_view(crate::ui::popup_window::PendingPopupView::Home);
             crate::ui::popup_window::ensure_shown(crate::ui::popup::Origin::PrimaryMonitor);
+            #[cfg(windows)]
+            crate::ui::popup_window::send_command(PopupCommand::Lower);
             let _ = handle.update(cx, |_, window, _| activate_window(window));
         }
         Err(error) => eprintln!("Could not open onboarding: {error:#}"),
@@ -412,5 +430,9 @@ pub(crate) fn window_closed(onboarding: bool) {
     } else {
         SETTINGS_OPEN.store(false, Ordering::SeqCst);
         SETTINGS_WINDOW.with(|slot| slot.borrow_mut().take());
+    }
+    if !is_open() {
+        #[cfg(windows)]
+        crate::ui::popup_window::send_command(PopupCommand::Raise);
     }
 }

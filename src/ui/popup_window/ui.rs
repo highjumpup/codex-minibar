@@ -482,6 +482,20 @@ async fn handle_command(
                 }
             }
         }
+        PopupCommand::Lower => {
+            #[cfg(windows)]
+            {
+                let hwnd = window
+                    .update(cx, |root, _, _| {
+                        root.host.hwnd.filter(|_| root.host.visible())
+                    })
+                    .ok()
+                    .flatten();
+                if let Some(hwnd) = hwnd {
+                    win32::lower(hwnd);
+                }
+            }
+        }
         PopupCommand::Reposition => {
             #[cfg(windows)]
             reposition_windows_host(window, cx);

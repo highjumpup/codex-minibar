@@ -88,6 +88,10 @@ pub(crate) enum PopupCommand {
     /// the topmost band if it is visible.
     #[cfg(windows)]
     Raise,
+    /// Settings is open beside the popup; let its normal window appear above
+    /// the preview instead of keeping the preview in the topmost band.
+    #[cfg(windows)]
+    Lower,
     /// Settings/onboarding window requests, executed on the GPUI thread.
     Settings(crate::ui::settings_window::Command),
     /// An in-app notification for the toast host.
